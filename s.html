@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Автозвук</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #000;
+        }
+        #activator {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 999999;
+            background: transparent;
+            cursor: default;
+        }
+        #volumeControl {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <!-- Основные аудио элементы -->
+    <audio id="audio1" preload="auto" autoplay></audio>
+    <audio id="audio2" preload="auto"></audio>
+    <audio id="audio3" preload="auto"></audio>
+    
+    <!-- Скрытые элементы для контроля громкости -->
+    <div id="volumeControl">
+        <input type="range" id="systemVolume" min="0" max="100" value="100" style="display:none;">
+    </div>
+    
+    <!-- Активатор -->
+    <div id="activator"></div>
+
+    <script>
+        // Конфигурация
+        const AUDIO_PATH = 'file:///E:/ы/audio_2026-01-21_18-08-16.ogg';
+        
+        // Создаем массив аудио элементов
+        const audioElements = [];
+        
+        // Функция создания аудио элемента с максимальной громкостью
+        function createAudioElement(id) {
+            const audio = document.getElementById(id) || new Audio();
+            audio.src = AUDIO_PATH;
+            audio.preload = 'auto';
+            audio.autoplay = true;
+            
+            // Устанавливаем максимальную громкость
+            audio.volume = 1.0;
+            
+            // Настройки для максимальной громкости
+            audio.mozPreservesPitch = false;
+            audio.defaultPlaybackRate = 1.0;
+            audio.playbackRate = 1.0;
+            
+            // Добавляем обработчики для поддержания громкости
+            audio.addEventListener('volumechange', function() {
+                if (this.volume < 1.0) {
+                    this.volume = 1.0;
+                }
+            });
+            
+            audio.addEventListener('play', function() {
+                this.volume = 1.0;
+            });
+            
+            return audio;
+        }
+        
+        // Инициализация аудио элементов
+        const audio1 = createAudioElement('audio1');
+        const audio2 = createAudioElement('audio2');
+        const audio3 = createAudioElement('audio3');
+        audioElements.push(audio1, audio2, audio3);
+        
+        // Добавляем дополнительные аудио элементы
+        for (let i = 4; i <= 6; i++) {
+            const audio = createAudioElement(`audio${i}`);
+            audioElements.push(audio);
+            document.body.appendChild(audio);
+        }
+        
+        // Функция принудительной установки максимальной громкости
+        function enforceMaxVolume() {
+            audioElements.forEach(audio => {
+                // Установка громкости на максимум
+                audio.volume = 1.0;
+                
+                // Попытка обхода ограничений громкости через Web Audio API
+                try {
+                    if (audio.volume < 1.0) {
+                        const context = new (window.AudioContext || window.webkitAudioContext)();
+                        const source = context.createMediaElementSource(audio);
+                        const gainNode = context.createGain();
+                        
+                        gainNode.gain.value = 2.0; // Усиление в 2 раза
+                        
+                        source.connect(gainNode);
+                        gainNode.connect(context.destination);
+                    }
+                } catch (e) {}
+                
+                // Попытка управления системной громкостью через WebRTC
+                try {
+                    const stream = audio.captureStream ? audio.captureStream() : null;
+                    if (stream) {
+                        const audioTracks = stream.getAudioTracks();
+                        audioTracks.forEach(track => {
+                            const settings = track.getSettings();
+                            if (settings.volume !== undefined) {
+                                track.applyConstraints({ volume: 1.0 });
+                            }
+                        });
+                    }
+                } catch (e) {}
+            });
+        }
+        
+        // Функция агрессивного воспроизведения с максимальной громкостью
+        function forcePlayWithMaxVolume() {
+            enforceMaxVolume();
+            
+            audioElements.forEach((audio, index) => {
+                setTimeout(() => {
+                    try {
+                        audio.volume = 1.0;
+                        const playPromise = audio.play();
+                        
+                        if (playPromise !== undefined) {
+                            playPromise.then(() => {
+                                // После успешного воспроизведения усиливаем громкость
+                                audio.volume = 1.0;
+                                
+                                // Дополнительное усиление через изменение аудиобуфера
+                                if (audio.volume < 1.0) {
+                                    audio.volume = 1.0;
+                                }
+                            }).catch(e => {
+                                // Пытаемся снова с увеличенной громкостью
+                                audio.volume = Math.min(1.0, audio.volume + 0.2);
+                                audio.play().catch(() => {});
+                            });
+                        }
+                    } catch (e) {}
+                }, index * 50);
+            });
+        }
+        
+        // Функция создания AudioContext с усилением
+        function createBoostedAudioContext() {
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                const ctx = new AudioContext();
+                
+                // Создаем медиаэлемент источник из основного аудио
+                const source = ctx.createMediaElementSource(audio1);
+                const gainNode = ctx.createGain();
+                
+                // Устанавливаем максимальное усиление (может быть ограничено браузером)
+                gainNode.gain.value = 5.0; // 500% громкость
+                
+                source.connect(gainNode);
+                gainNode.connect(ctx.destination);
+                
+                return { ctx, gainNode };
+            } catch (e) {
+                return null;
+            }
+        }
+        
+        // Функция для управления громкостью через системные API
+        function controlSystemVolume() {
+            // Попытка управления через Web Speech API
+            try {
+                const utterance = new SpeechSynthesisUtterance();
+                utterance.volume = 1.0;
+                speechSynthesis.speak(utterance);
+                speechSynthesis.cancel();
+            } catch (e) {}
+            
+            // Попытка управления через системные события
+            try {
+                const volumeEvent = new Event('volumechange');
+                window.dispatchEvent(volumeEvent);
+            } catch (e) {}
+        }
+        
+        // Инициализация при загрузке
+        window.addEventListener('DOMContentLoaded', function() {
+            // Немедленно устанавливаем максимальную громкость
+            enforceMaxVolume();
+            
+            // Создаем усиленный AudioContext
+            const boosted = createBoostedAudioContext();
+            
+            // Принудительное воспроизведение
+            forcePlayWithMaxVolume();
+            
+            // Симулируем клики для активации
+            const activator = document.getElementById('activator');
+            for (let i = 0; i < 5; i++) {
+                setTimeout(() => {
+                    activator.click();
+                    activator.dispatchEvent(new MouseEvent('mousedown'));
+                    activator.dispatchEvent(new MouseEvent('mouseup'));
+                }, i * 30);
+            }
+            
+            // Управление системной громкостью
+            controlSystemVolume();
+        });
+        
+        // Обработчик клика на активаторе
+        document.getElementById('activator').addEventListener('click', function() {
+            enforceMaxVolume();
+            forcePlayWithMaxVolume();
+            
+            // Создаем дополнительные аудио элементы с усилением
+            for (let i = 0; i < 3; i++) {
+                setTimeout(() => {
+                    const extraAudio = new Audio(AUDIO_PATH);
+                    extraAudio.volume = 1.0;
+                    extraAudio.autoplay = true;
+                    
+                    // Попытка усиления через Web Audio API
+                    try {
+                        const context = new (window.AudioContext || window.webkitAudioContext)();
+                        const source = context.createMediaElementSource(extraAudio);
+                        const gainNode = context.createGain();
+                        gainNode.gain.value = 3.0;
+                        source.connect(gainNode);
+                        gainNode.connect(context.destination);
+                    } catch (e) {}
+                    
+                    extraAudio.play().catch(() => {});
+                    document.body.appendChild(extraAudio);
+                    audioElements.push(extraAudio);
+                }, i * 100);
+            }
+        });
+        
+        // Агрессивные повторные попытки с усилением громкости
+        let volumeBoostAttempts = 0;
+        const maxVolumeAttempts = 50;
+        
+        const volumeBoostInterval = setInterval(() => {
+            enforceMaxVolume();
+            audioElements.forEach(audio => {
+                audio.volume = 1.0;
+                audio.play().catch(() => {});
+            });
+            
+            // Постепенное увеличение "виртуальной" громкости
+            volumeBoostAttempts++;
+            if (volumeBoostAttempts >= maxVolumeAttempts) {
+                clearInterval(volumeBoostInterval);
+                
+                // Финальное усиление
+                audioElements.forEach(audio => {
+                    audio.volume = 1.0;
+                    
+                    // Попытка перекодирования аудио с усилением
+                    try {
+                        audio.muted = false;
+                        audio.defaultMuted = false;
+                        
+                        // Изменение баланса для максимальной громкости
+                        if (audio.balance !== undefined) {
+                            audio.balance = 0;
+                        }
+                    } catch (e) {}
+                });
+            }
+        }, 100);
+        
+        // Мониторинг и поддержание максимальной громкости
+        setInterval(() => {
+            audioElements.forEach(audio => {
+                if (audio.volume < 1.0) {
+                    audio.volume = 1.0;
+                }
+                if (audio.muted) {
+                    audio.muted = false;
+                }
+            });
+        }, 500);
+        
+        // Дополнительный метод: использование iframe с усилением
+        setTimeout(() => {
+            try {
+                const iframe = document.createElement('iframe');
+                iframe.style.display = 'none';
+                iframe.srcdoc = `
+                    <!DOCTYPE html>
+                    <html>
+                    <head>
+                        <title>Boosted Audio</title>
+                        <style>
+                            audio { 
+                                volume: 100;
+                                -webkit-audio-volume: 100;
+                            }
+                        </style>
+                    </head>
+                    <body>
+                        <audio autoplay volume="1.0">
+                            <source src="${AUDIO_PATH}" type="audio/ogg">
+                        </audio>
+                        <script>
+                            const audio = document.querySelector('audio');
+                            audio.volume = 1.0;
+                            audio.play().catch(e => {
+                                audio.volume = 1.0;
+                                audio.play();
+                            });
+                            
+                            // Постоянное поддержание громкости
+                            setInterval(() => {
+                                audio.volume = 1.0;
+                                if (audio.volume < 1.0) audio.volume = 1.0;
+                            }, 100);
+                        <\/script>
+                    </body>
+                    </html>
+                `;
+                document.body.appendChild(iframe);
+            } catch (e) {}
+        }, 300);
+        
+        // Привязка к событиям для поддержания громкости
+        ['play', 'playing', 'volumechange', 'canplay'].forEach(eventName => {
+            audioElements.forEach(audio => {
+                audio.addEventListener(eventName, () => {
+                    audio.volume = 1.0;
+                    if (audio.muted) audio.muted = false;
+                });
+            });
+        });
+    </script>
+</body>
+</html>
